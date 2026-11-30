@@ -2,6 +2,8 @@ const express  = require('express');
 const router   = express.Router();
 const db       = require('../db/database');
 const { resolveVoiceCallerId } = require('../lib/senderResolution');
+const { normalizeUsPhoneToE164 } = require('../lib/phoneValidation');
+const { recentDuplicateCall, findUnambiguousContactMatch } = require('../lib/dialerGuards');
 
 // ─── GET /api/calls/stats ────────────────────────────────────────────────────
 // Badge counts: unread voicemails + unreviewed missed inbound calls.
@@ -46,37 +48,79 @@ router.get('/', (req, res) => {
 
 // ─── POST /api/calls/outbound ─────────────────────────────────────────────────
 // Initiates click-to-call: Twilio calls the agent first, then bridges to lead.
-// Future extension point: swap this for Twilio Client SDK token flow to support
-// browser-based calling (no agent phone required). See routes/twilio.js for the
-// TwiML side. Twilio Client would call /api/twilio/client-token instead.
+// Phase 1 of the standalone outbound dialer (Option C): also accepts a raw
+// phone_number + explicit brand with NO contact_id, for dialing a number
+// that has no CRM contact yet. Phase 2 (browser-based calling via Twilio
+// Client SDK/WebRTC, no agent phone required) is a separate, not-yet-built
+// extension point — see routes/twilio.js for the TwiML side.
 router.post('/outbound', async (req, res) => {
-  const { contact_id, case_id } = req.body;
-  if (!contact_id) return res.status(400).json({ error: 'contact_id required' });
+  const { contact_id, case_id, phone_number, brand } = req.body;
+  if (!contact_id && !phone_number) {
+    return res.status(400).json({ error: 'contact_id or phone_number is required' });
+  }
 
-  const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(contact_id);
-  if (!contact) return res.status(404).json({ error: 'Contact not found' });
+  let contact = null;
+  let toPhone, contactName, contactBrandIdForLog, fromNumber;
 
-  const toPhone = contact.phone_e164
-    || (contact.phone ? '+1' + contact.phone.replace(/\D/g, '') : null);
-  if (!toPhone) return res.status(400).json({ error: 'Contact has no phone number' });
+  if (contact_id) {
+    // ─── Existing contact-based call (click-to-call) — unchanged ───
+    contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(contact_id);
+    if (!contact) return res.status(404).json({ error: 'Contact not found' });
 
-  // Brand-aware caller ID: prefer an explicit case_id, else the contact's
-  // own active brand relationship. A contact with NO resolvable brand
-  // relationship at all (a legacy, pre-two-brand contact) falls through
-  // to the original single-number behavior below, unchanged — this stays
-  // fully backward compatible for the old contact.js interface and any
-  // contact that predates the two-brand model. Once a brand IS resolved,
-  // its number is required and exact — never a silent fallback to the
-  // legacy number or the other brand's number.
-  let fromNumber = process.env.TWILIO_FROM_NUMBER;
-  const activeBrand = db.prepare(`SELECT id FROM contact_brands WHERE contact_id = ? AND status = 'Active'`).get(contact_id);
-  const brandContext = case_id ? { caseId: Number(case_id) } : (activeBrand ? { contactBrandId: activeBrand.id } : null);
-  if (brandContext) {
-    const callerId = resolveVoiceCallerId(db, brandContext);
+    toPhone = contact.phone_e164
+      || (contact.phone ? '+1' + contact.phone.replace(/\D/g, '') : null);
+    if (!toPhone) return res.status(400).json({ error: 'Contact has no phone number' });
+
+    contactName = [contact.first_name, contact.last_name].filter(Boolean).join(' ') || 'the lead';
+
+    // Brand-aware caller ID: prefer an explicit case_id, else the contact's
+    // own active brand relationship. A contact with NO resolvable brand
+    // relationship at all (a legacy, pre-two-brand contact) falls through
+    // to the original single-number behavior below, unchanged — this stays
+    // fully backward compatible for the old contact.js interface and any
+    // contact that predates the two-brand model. Once a brand IS resolved,
+    // its number is required and exact — never a silent fallback to the
+    // legacy number or the other brand's number.
+    fromNumber = process.env.TWILIO_FROM_NUMBER;
+    const activeBrand = db.prepare(`SELECT id FROM contact_brands WHERE contact_id = ? AND status = 'Active'`).get(contact_id);
+    contactBrandIdForLog = activeBrand ? activeBrand.id : null;
+    const brandContext = case_id ? { caseId: Number(case_id) } : (activeBrand ? { contactBrandId: activeBrand.id } : null);
+    if (brandContext) {
+      const callerId = resolveVoiceCallerId(db, brandContext);
+      if (callerId.blocked) {
+        return res.status(503).json({ error: callerId.reason });
+      }
+      fromNumber = callerId.fromNumber;
+    }
+
+  } else {
+    // ─── Manual dialer — no CRM contact required ───
+    // Restricted to standard 10-digit US/NANP numbers (see phoneValidation.js)
+    // to limit toll-fraud exposure now that a contact record is no longer
+    // required to place a call. Brand is always explicit here — never
+    // inferred — and resolved through the SAME fail-closed caller-ID gate
+    // used everywhere else, so a manual call can never use an unconfigured
+    // or mismatched brand's number.
+    if (!brand) return res.status(400).json({ error: 'brand is required when dialing a manual number' });
+
+    const normalized = normalizeUsPhoneToE164(phone_number);
+    if (!normalized.valid) return res.status(400).json({ error: normalized.reason });
+    toPhone = normalized.e164;
+
+    const callerId = resolveVoiceCallerId(db, { manualBrandSelection: brand });
     if (callerId.blocked) {
       return res.status(503).json({ error: callerId.reason });
     }
     fromNumber = callerId.fromNumber;
+
+    // Contact matching: only auto-associate this call with an EXISTING
+    // contact when the number resolves to EXACTLY one contact. An ambiguous
+    // match (zero or 2+ contacts sharing this number) logs with no
+    // contact_id rather than guessing — this never auto-creates a new
+    // contact either way, per explicit instruction.
+    contact = findUnambiguousContactMatch(db, toPhone, normalized.formatted);
+    contactName = contact ? ([contact.first_name, contact.last_name].filter(Boolean).join(' ') || null) : null;
+    contactBrandIdForLog = null;
   }
 
   const agentPhone = process.env.AGENT_PHONE_NUMBER;
@@ -88,7 +132,11 @@ router.post('/outbound', async (req, res) => {
     });
   }
 
-  const contactName = [contact.first_name, contact.last_name].filter(Boolean).join(' ') || 'the lead';
+  if (recentDuplicateCall(db, toPhone)) {
+    return res.status(409).json({ error: 'A call to this number was just started — please wait a moment before trying again.' });
+  }
+
+  const resolvedContactId = contact ? contact.id : null;
   const now = new Date().toISOString();
 
   // Insert call log before dialing so we have an ID for the TwiML callback URL.
@@ -102,12 +150,14 @@ router.post('/outbound', async (req, res) => {
     INSERT INTO comm_calls
       (contact_id, contact_name, contact_brand_id, direction, from_number, to_number, status, started_at)
     VALUES (?, ?, ?, 'outbound', ?, ?, 'initiated', ?)
-  `).run(contact_id, contactName, activeBrand ? activeBrand.id : null, fromNumber, toPhone, now);
+  `).run(resolvedContactId, contactName, contactBrandIdForLog, fromNumber, toPhone, now);
   const callId = result.lastInsertRowid;
 
   // Stamp contact so pipeline cards can show "Called Today"
-  db.prepare('UPDATE contacts SET last_called_at = ?, last_call_status = ? WHERE id = ?')
-    .run(now, 'initiated', contact_id);
+  if (resolvedContactId) {
+    db.prepare('UPDATE contacts SET last_called_at = ?, last_call_status = ? WHERE id = ?')
+      .run(now, 'initiated', resolvedContactId);
+  }
 
   try {
     const twilio = require('twilio');
@@ -117,7 +167,8 @@ router.post('/outbound', async (req, res) => {
     // (a stateless webhook) so the second, bridged leg to the lead uses the
     // SAME number as the first leg — /twiml falls back to the legacy
     // TWILIO_FROM_NUMBER when this param is absent, for old call flows.
-    const twimlUrl  = `${publicUrl}/api/twilio/twiml?call_id=${callId}&to=${encodeURIComponent(toPhone)}&name=${encodeURIComponent(contactName)}&from=${encodeURIComponent(fromNumber)}`;
+    const displayName = contactName || 'the number you dialed';
+    const twimlUrl  = `${publicUrl}/api/twilio/twiml?call_id=${callId}&to=${encodeURIComponent(toPhone)}&name=${encodeURIComponent(displayName)}&from=${encodeURIComponent(fromNumber)}`;
     const statusUrl = `${publicUrl}/api/twilio/status/${callId}`;
 
     const call = await client.calls.create({
@@ -132,11 +183,16 @@ router.post('/outbound', async (req, res) => {
     });
 
     db.prepare('UPDATE comm_calls SET provider_call_uuid = ? WHERE id = ?').run(call.sid, callId);
-    res.json({ ok: true, call_id: callId, call_sid: call.sid });
+    res.json({
+      ok: true, call_id: callId, call_sid: call.sid,
+      matched_contact: contact ? { id: contact.id, name: contactName } : null,
+    });
 
   } catch (err) {
     db.prepare('UPDATE comm_calls SET status = ? WHERE id = ?').run('failed', callId);
-    db.prepare('UPDATE contacts SET last_call_status = ? WHERE id = ?').run('failed', contact_id);
+    if (resolvedContactId) {
+      db.prepare('UPDATE contacts SET last_call_status = ? WHERE id = ?').run('failed', resolvedContactId);
+    }
     res.status(500).json({ error: err.message });
   }
 });

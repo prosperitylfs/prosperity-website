@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone / Dialer — Prosperity CRM</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app-root"></div>
+<script src="../config.js"></script>
+<script src="shell.js"></script>
+<script>
+async function render() {
+  CrmApp.mount({
+    active: 'dialer', title: 'Phone / Dialer',
+    subtitle: 'Call any number — a CRM contact is not required',
+    showCompanyFilter: false,
+  });
+  const content = document.getElementById('page-content');
+
+  const BRANDS = [
+    { id: 'prosperity', label: 'Prosperity', phone: '(414) 441-1177' },
+    { id: 'insurance-lady', label: 'Insurance Lady', phone: '(855) 930-5239' },
+  ];
+
+  content.innerHTML = `
+    <div class="card" style="margin-bottom:16px;"><div class="card-body">
+      <h2 style="margin-top:0;">New Call</h2>
+      <form id="dialer-form">
+        <div class="grid grid-2">
+          <div>
+            <label class="text-faint" for="dialer-brand" style="display:block;margin-bottom:4px;">Calling as</label>
+            <select class="input" id="dialer-brand" required>
+              <option value="" disabled selected>Select business…</option>
+              ${BRANDS.map(b => `<option value="${b.id}">${CrmApp.escapeHtml(b.label)} — ${b.phone}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="text-faint" for="dialer-number" style="display:block;margin-bottom:4px;">Phone number</label>
+            <input class="input" id="dialer-number" type="tel" inputmode="tel" autocomplete="tel"
+                   placeholder="(414) 555-0100" required>
+          </div>
+        </div>
+        <div style="margin-top:14px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          <button class="btn primary" type="submit" id="dialer-call-btn">Call</button>
+          <span class="text-faint" id="dialer-caller-id-preview"></span>
+        </div>
+        <div id="dialer-result" style="margin-top:12px;"></div>
+      </form>
+    </div></div>
+    <div class="card"><div class="card-body">
+      <h2 style="margin-top:0;">Recent Calls</h2>
+      <div id="dialer-recent">Loading…</div>
+    </div></div>
+  `;
+
+  const brandSelect   = document.getElementById('dialer-brand');
+  const numberInput   = document.getElementById('dialer-number');
+  const callBtn       = document.getElementById('dialer-call-btn');
+  const resultEl       = document.getElementById('dialer-result');
+  const callerIdPreview = document.getElementById('dialer-caller-id-preview');
+
+  function updateCallerIdPreview() {
+    const b = BRANDS.find(x => x.id === brandSelect.value);
+    callerIdPreview.textContent = b ? `Caller ID: ${b.phone}` : '';
+  }
+  brandSelect.addEventListener('change', updateCallerIdPreview);
+  updateCallerIdPreview();
+
+  // The server already returns a specific, readable reason for every
+  // expected failure (bad number, unconfigured brand, duplicate click,
+  // etc. -- see crm/routes/calls.js). This only catches the unexpected
+  // leftover case -- a bare "HTTP 500"/"HTTP 404" with no server-provided
+  // reason (e.g. a network hiccup, or the server itself being unreachable)
+  // -- so the dialer never shows a raw status code to the person using it.
+  function friendlyErrorMessage(message) {
+    if (/^HTTP \d+$/.test(message || '')) {
+      return 'Something went wrong starting this call. Please try again in a moment, or let support know if it keeps happening.';
+    }
+    return message || 'Something went wrong starting this call.';
+  }
+
+  // Typing OR pasting both just land in the plain text input -- no custom
+  // paste handling needed. Formatting/validation happens server-side
+  // (crm/lib/phoneValidation.js) since that's the single source of truth
+  // for what counts as a dialable number; this page never duplicates that
+  // logic, so there's no way for the two to drift apart.
+  document.getElementById('dialer-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (callBtn.disabled) return; // belt-and-suspenders against a double Enter/click
+    callBtn.disabled = true;
+    numberInput.disabled = true;
+    brandSelect.disabled = true;
+    resultEl.innerHTML = '<div class="text-faint">Calling…</div>';
+
+    try {
+      const data = await CrmApp.postJSON('/api/calls/outbound', 'POST', {
+        phone_number: numberInput.value,
+        brand: brandSelect.value,
+      });
+      const matchNote = data.matched_contact
+        ? ` Matched existing contact: <strong>${CrmApp.escapeHtml(data.matched_contact.name || 'Unnamed contact')}</strong>.`
+        : '';
+      resultEl.innerHTML = `<div class="text-faint">Calling ${CrmApp.escapeHtml(numberInput.value)} — your phone will ring first, then connect.${matchNote}</div>`;
+      CrmApp.toast('Call started — answer your phone to connect.');
+      numberInput.value = '';
+      loadRecent();
+    } catch (err) {
+      const friendly = friendlyErrorMessage(err.message);
+      resultEl.innerHTML = `<div class="form-error">${CrmApp.escapeHtml(friendly)}</div>`;
+      CrmApp.toast(friendly, { error: true });
+    } finally {
+      callBtn.disabled = false;
+      numberInput.disabled = false;
+      brandSelect.disabled = false;
+    }
+  });
+
+  async function loadRecent() {
+    const recentEl = document.getElementById('dialer-recent');
+    try {
+      const rows = await CrmApp.fetchJSON('/api/calls?limit=20');
+      if (!rows.length) {
+        recentEl.innerHTML = '<div class="empty-state">No calls yet.</div>';
+        return;
+      }
+      recentEl.innerHTML = `
+        <div class="table-scroll">
+        <table class="data-table"><thead><tr>
+          <th>When</th><th>Direction</th><th>To / From</th><th>Contact</th><th>Status</th><th></th>
+        </tr></thead><tbody>
+          ${rows.map(r => {
+            const who = r.direction === 'outbound' ? r.to_number : r.from_number;
+            const contactLabel = r.contact_id
+              ? `<a href="client.html?id=${r.contact_id}">${CrmApp.escapeHtml([r.first_name, r.last_name].filter(Boolean).join(' ') || r.contact_name || 'Contact')}</a>`
+              : (r.contact_name ? CrmApp.escapeHtml(r.contact_name) : '<span class="text-faint">No contact</span>');
+            return `<tr>
+              <td>${CrmApp.friendlyDateTime(r.started_at)}</td>
+              <td>${CrmApp.escapeHtml(r.direction || '—')}</td>
+              <td>${CrmApp.escapeHtml(who || '—')}</td>
+              <td>${contactLabel}</td>
+              <td><span class="pill status-${CrmApp.escapeHtml(r.status || '')}">${CrmApp.escapeHtml(r.status || '—')}</span></td>
+              <td><button type="button" class="btn small ghost" data-fill-number="${CrmApp.escapeHtml(who || '')}">Call back</button></td>
+            </tr>`;
+          }).join('')}
+        </tbody></table>
+        </div>
+      `;
+      recentEl.querySelectorAll('[data-fill-number]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          numberInput.value = btn.dataset.fillNumber;
+          numberInput.focus();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+    } catch (e) {
+      recentEl.innerHTML = `<div class="empty-state">Could not load recent calls: ${CrmApp.escapeHtml(e.message)}</div>`;
+    }
+  }
+
+  loadRecent();
+}
+render();
+</script>
+</body>
+</html>

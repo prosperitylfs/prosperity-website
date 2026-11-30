@@ -25,11 +25,13 @@
     review: '<path d="M12 2 2 7l10 5 8-4V17h2V7l-10-5Zm-8 9v5c0 2.2 3.6 4 8 4s8-1.8 8-4v-5l-8 4-8-4Z"/>',
     templates: '<path d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V9h5.5L13 3.5ZM7 12h10v2H7v-2Zm0 4h7v2H7v-2Z"/>',
     workflows: '<rect x="2" y="3" width="8" height="8" rx="1"/><rect x="14" y="13" width="8" height="8" rx="1"/><path d="M10 7h6a2 2 0 0 1 2 2v3h2.2l-3.2 3.2L14 12h2V9a.5.5 0 0 0-.5-.5H10V7Z"/>',
+    dialer: '<path d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.2.5 2.5.8 3.9.8.6 0 1 .4 1 1V20c0 .6-.4 1-1 1-9.9 0-18-8.1-18-18 0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.4.3 2.7.8 3.9.1.3.1.7-.2 1l-2.2 2.2Z"/>',
     settings: '<path d="M19.4 13a7.7 7.7 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.7l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.6 7.6 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6c-.6.2-1.2.6-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.7L4.6 11a7.7 7.7 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.7l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.8 1.7 1l.4 2.6c0 .2.3.4.5.4h4c.2 0 .5-.2.5-.4l.4-2.6c.6-.2 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.7L19.4 13ZM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Z"/>',
   };
 
   const NAV_ITEMS = [
     { key: 'dashboard', label: 'Dashboard', href: 'dashboard.html', icon: 'dashboard' },
+    { key: 'dialer', label: 'Phone / Dialer', href: 'dialer.html', icon: 'dialer' },
     { key: 'clients', label: 'Clients', href: 'clients.html', icon: 'clients', badgeKey: 'verificationNeeded' },
     { key: 'leads', label: 'Leads', href: 'leads.html', icon: 'leads', badgeKey: 'newLeads' },
     { key: 'prospect-pipeline', label: 'Prospect Pipeline', href: 'prospect-pipeline.html', icon: 'leads' },

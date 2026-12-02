@@ -129,6 +129,16 @@ button { font-family: inherit; }
 }
 .sidebar-overlay { display: none; }
 
+.topbar-refresh-btn {
+  flex-shrink: 0;
+  width: 36px; height: 36px; border-radius: 50%;
+  border: 1px solid var(--border-strong); background: var(--surface);
+  color: var(--text-dim);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.topbar-refresh-btn:hover { color: var(--text); background: var(--neutral-tint); }
+.topbar-refresh-btn:active { transform: rotate(-30deg); }
+
 .content { padding: 22px 24px 60px; max-width: 1320px; width: 100%; margin: 0 auto; }
 
 /* ── Company filter ───────────────────────────────────────────────────── */

@@ -123,3 +123,40 @@ test('sendGmailEmail propagates a Gmail API failure to the caller (never silentl
   );
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM emails').get().n, 0, 'a failed send must not log a fake "sent" row');
 });
+
+// ── CRM_EMAIL_DISABLED kill switch (lib/emailDisabledGate.js) ───────────────
+
+test('sendGmailEmail refuses to send (status 503) when CRM_EMAIL_DISABLED=true, and never reaches the Gmail client at all', async () => {
+  process.env.CRM_EMAIL_DISABLED = 'true';
+  try {
+    const db = createLegacyDb();
+    const contactId = seedContact(db);
+    // Deliberately NOT using fakeDeps' authedClientFactory override here --
+    // that would bypass authedClient() (where the gate lives) entirely.
+    // gmailClientFactory still proves the Gmail client is never reached.
+    let clientFactoryCalled = false;
+    const deps = { gmailClientFactory: () => { clientFactoryCalled = true; return {}; } };
+    let threw = null;
+    try {
+      await sendGmailEmail(db, { contactId, toEmail: 'renee@example.com', subject: 'Hi', body: 'Body' }, deps);
+    } catch (err) {
+      threw = err;
+    }
+    assert.ok(threw);
+    assert.match(threw.message, /disconnected/i);
+    assert.equal(threw.status, 503);
+    assert.equal(clientFactoryCalled, false, 'the Gmail client must never be reached while disabled');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM emails').get().n, 0);
+  } finally {
+    delete process.env.CRM_EMAIL_DISABLED;
+  }
+});
+
+test('sendGmailEmail sends normally when CRM_EMAIL_DISABLED is unset', async () => {
+  delete process.env.CRM_EMAIL_DISABLED;
+  const db = createLegacyDb();
+  const contactId = seedContact(db);
+  const { deps } = fakeDeps('ok');
+  const result = await sendGmailEmail(db, { contactId, toEmail: 'renee@example.com', subject: 'Hi', body: 'Body' }, deps);
+  assert.equal(result.gmailMessageId, 'gmail-fake-1');
+});

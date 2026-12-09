@@ -67,6 +67,34 @@ test('buildConfidentialClient throws a clear, status-503 error when Microsoft Gr
   assert.equal(constructed, false);
 });
 
+// ── CRM_EMAIL_DISABLED kill switch (lib/emailDisabledGate.js) ───────────────
+// Checked FIRST in buildConfidentialClient, ahead of isEnvConfigured() --
+// this one choke point gates every Microsoft Graph operation (auth,
+// callback, and every send), so this test alone covers all three.
+
+test('buildConfidentialClient refuses (status 503, "disconnected") when CRM_EMAIL_DISABLED=true, even with a fully configured environment, and never constructs a client', () => {
+  setFullEnv();
+  process.env.CRM_EMAIL_DISABLED = 'true';
+  const db = createLegacyDb();
+  let constructed = false;
+  class Spy { constructor() { constructed = true; } }
+  try {
+    let threw = null;
+    try {
+      buildConfidentialClient(db, { ConfidentialClientApplication: Spy });
+    } catch (err) {
+      threw = err;
+    }
+    assert.ok(threw);
+    assert.match(threw.message, /disconnected/i);
+    assert.equal(threw.status, 503);
+    assert.equal(constructed, false);
+  } finally {
+    delete process.env.CRM_EMAIL_DISABLED;
+    clearEnv();
+  }
+});
+
 // ── Fake CCA for request-shape / dispatch tests ──────────────────────────
 
 class FakeCCA {

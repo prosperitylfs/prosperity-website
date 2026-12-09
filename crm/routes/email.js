@@ -7,6 +7,7 @@ const { google }   = require('googleapis');
 const { createAutoTask } = require('../lib/autoTasks');
 const { syncContactEmailReplies } = require('../lib/emailReplySync');
 const { sendBrandRoutedEmail } = require('../lib/emailSendGateway');
+const { isEmailDisabled, emailDisabledError } = require('../lib/emailDisabledGate');
 
 const SCOPES    = [
   'https://www.googleapis.com/auth/gmail.send',
@@ -32,6 +33,7 @@ function makeClient() {
 }
 
 function authedClient() {
+  if (isEmailDisabled()) throw emailDisabledError();
   if (!process.env.GMAIL_REFRESH_TOKEN) {
     throw new Error('Gmail not authorised. Visit /api/email/auth to complete setup.');
   }
@@ -57,6 +59,11 @@ router.get('/status', (req, res) => {
 // ─── GET /api/email/auth — start one-time OAuth flow ──────────────────────────
 
 router.get('/auth', (req, res) => {
+  if (isEmailDisabled()) {
+    return res.status(503).send(page('Email disconnected',
+      `<p>Email integrations have been disconnected for this CRM. Set <code>CRM_EMAIL_DISABLED=false</code> and redeploy to re-enable.</p>
+       <p><a href="/">Back to CRM</a></p>`));
+  }
   if (!process.env.GMAIL_CLIENT_ID || !process.env.GMAIL_CLIENT_SECRET) {
     return res.status(503).send(page('Gmail not configured',
       `<p>Add <code>GMAIL_CLIENT_ID</code> and <code>GMAIL_CLIENT_SECRET</code> to your environment variables, then visit this page again.</p>
@@ -74,6 +81,11 @@ router.get('/auth', (req, res) => {
 // ─── GET /api/email/callback — receive OAuth code, show refresh token ──────────
 
 router.get('/callback', async (req, res) => {
+  if (isEmailDisabled()) {
+    return res.status(503).send(page('Email disconnected',
+      `<p>Email integrations have been disconnected for this CRM. Set <code>CRM_EMAIL_DISABLED=false</code> and redeploy to re-enable.</p>
+       <p><a href="/">Back to CRM</a></p>`));
+  }
   const { code, error } = req.query;
 
   if (error) return res.status(400).send(page('OAuth Error', `<p>${error}</p><p><a href="/">Back to CRM</a></p>`));

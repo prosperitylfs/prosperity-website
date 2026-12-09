@@ -17,6 +17,7 @@
 // crm/lib/legacySmsSend.js's deps.twilioClientFactory.
 
 const { google } = require('googleapis');
+const { isEmailDisabled, emailDisabledError } = require('./emailDisabledGate');
 
 const SCOPES = [
   'https://www.googleapis.com/auth/gmail.send',
@@ -41,6 +42,7 @@ function makeClient() {
 }
 
 function authedClient() {
+  if (isEmailDisabled()) throw emailDisabledError();
   if (!process.env.GMAIL_REFRESH_TOKEN) {
     throw new Error('Gmail not authorised. Visit /api/email/auth to complete setup.');
   }

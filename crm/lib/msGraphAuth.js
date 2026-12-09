@@ -24,6 +24,7 @@
 
 const { ConfidentialClientApplication } = require('@azure/msal-node');
 const { getTokenCache, setTokenCache } = require('./msGraphTokenStore');
+const { isEmailDisabled, emailDisabledError } = require('./emailDisabledGate');
 
 // Mail.Send is the one resource permission this flow needs. offline_access
 // is requested explicitly (per the Entra app's delegated permissions and
@@ -66,6 +67,7 @@ function notConfiguredError() {
 // alive across calls in this process, so there is nothing here that could
 // go stale between requests.
 function buildConfidentialClient(db, deps = {}) {
+  if (isEmailDisabled()) throw emailDisabledError();
   if (!isEnvConfigured()) throw notConfiguredError();
 
   const cachePlugin = {

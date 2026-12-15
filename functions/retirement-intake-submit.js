@@ -10,6 +10,8 @@
 // This function's only job is the Turnstile check; the CRM route does its
 // own required-field validation independently.
 
+import { maintenanceBlocked, maintenanceResponse } from './_maintenanceGate.js';
+
 const CRM_INTAKE_ENDPOINT = 'https://prosperity-crm.onrender.com/api/retirement-intake';
 
 async function verifyTurnstile(env, token, remoteIp) {
@@ -41,6 +43,8 @@ async function verifyTurnstile(env, token, remoteIp) {
 
 export async function onRequestPost(context) {
   const { request, env } = context;
+
+  if (maintenanceBlocked(env)) return maintenanceResponse();
 
   let data;
   try {

@@ -1,20 +1,19 @@
 # www → non-www (301 permanent) — must be first so it runs before any rewrites
 https://www.prosperitylfs.com/* https://prosperitylfs.com/:splat 301
 
-# Short branded link for the Life Insurance policy-review booking page —
-# redirects straight to the existing Cal.com booking page, never through
-# /book. Placed before the SPA fallback below so it takes priority.
-/review https://cal.com/lorettastewart/policy-review 301
+# MAINTENANCE MODE (added 2026-12-15) -- site under construction while
+# transitioning to GoHighLevel. The two Cal.com short-links below are
+# disabled (commented out) so they can't send visitors straight to a live
+# booking page while the rest of the site is down. To restore the live
+# site: uncomment these two lines and change the final catch-all target
+# below back to /index.html.
+# /review https://cal.com/lorettastewart/policy-review 301
+# /policyreview https://cal.com/lorettastewart/policy-review 302
 
-# New short link for the Policy Review Cal.com event, added because /review
-# above was stuck in some clients' browsers on its old cached target. 302
-# (temporary) deliberately, not 301, so browsers do not hard-cache this one
-# while it's still new.
-/policyreview https://cal.com/lorettastewart/policy-review 302
-
-# PDF and static asset bypass
+# PDF and static asset bypass -- must stay ABOVE the maintenance catch-all
+# below so maintenance.html's own logo image keeps loading.
 /*.pdf 200
 /assets/* 200
 
-# All other routes → SPA fallback for client-side routing
-/* /index.html 200
+# All other routes → maintenance page (normally: SPA fallback /index.html)
+/* /maintenance.html 200

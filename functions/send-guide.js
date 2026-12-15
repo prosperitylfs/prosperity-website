@@ -1,3 +1,5 @@
+import { maintenanceBlocked, maintenanceResponse } from './_maintenanceGate.js';
+
 const CRM_LEADS_ENDPOINT = 'https://prosperity-crm.onrender.com/api/leads';
 
 // Verifies a Turnstile token with Cloudflare's siteverify API. This is the
@@ -87,6 +89,8 @@ export async function saveLeadToCRM(env, payload) {
 
 export async function onRequestPost(context) {
   const { request, env } = context;
+
+  if (maintenanceBlocked(env)) return maintenanceResponse();
 
   let data;
   try {

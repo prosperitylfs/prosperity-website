@@ -64,3 +64,25 @@ test('MAINTENANCE_MODE=true: the maintenance page\'s own logo path still falls t
   await onRequest(context);
   assert.ok(wasNextCalled(), 'the logo asset must still be served normally, not replaced by the maintenance page');
 });
+
+test('MAINTENANCE_MODE=true: every Privacy Policy / Terms & Conditions URL variant stays reachable (GoHighLevel/SMS compliance)', async () => {
+  const legalPaths = [
+    '/privacy-policy', '/privacy-policy.html', '/privacy-policy/',
+    '/privacy', '/privacy.html', '/privacy/',
+    '/terms-and-conditions', '/terms-and-conditions.html', '/terms-and-conditions/',
+    '/terms', '/terms.html', '/terms/',
+  ];
+  for (const path of legalPaths) {
+    const { context, wasNextCalled } = fakeContext(`https://prosperitylfs.com${path}`, { MAINTENANCE_MODE: 'true' });
+    await onRequest(context);
+    assert.ok(wasNextCalled(), `${path} must fall through to next() (not be blocked) during maintenance`);
+  }
+});
+
+test('MAINTENANCE_MODE=true: a path that merely starts with "privacy"/"terms" is NOT exempted (no accidental over-matching)', async () => {
+  for (const path of ['/privacy-policy-old-version', '/terms-of-service-draft', '/privacyxyz']) {
+    const { context, wasNextCalled } = fakeContext(`https://prosperitylfs.com${path}`, { MAINTENANCE_MODE: 'true' });
+    await onRequest(context);
+    assert.equal(wasNextCalled(), false, `${path} must still be blocked -- it is not an actual legal page`);
+  }
+});

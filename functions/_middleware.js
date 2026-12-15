@@ -28,6 +28,18 @@ import { maintenanceBlocked, maintenanceResponse } from './_maintenanceGate.js';
 const MAINTENANCE_LOGO_PATH = '/assets/images/Prosperitylfs logo.png';
 const API_PATHS = new Set(['/submit-lead', '/retirement-intake-submit', '/send-guide']);
 
+// Privacy Policy and Terms & Conditions must stay publicly reachable during
+// maintenance -- they're referenced by GoHighLevel questionnaires, consent
+// forms, and SMS compliance language, independent of whatever else on the
+// site is temporarily down. Matches every variant actually linked from this
+// site (confirmed via `grep -rhoE 'href="[^"]*(privacy|terms)[^"]*"'` across
+// every .html file): the canonical /privacy-policy and /terms-and-conditions
+// (with or without .html), the older bare /privacy and /terms files, and the
+// /privacy/ + /terms/ meta-refresh stubs that forward to the canonical page
+// (which must itself be exempted too, or the stub would load only to redirect
+// into a blocked page). Trailing slash optional on every form.
+const LEGAL_PAGE_PATTERN = /^\/(privacy(-policy)?|terms(-and-conditions)?)(\.html)?\/?$/i;
+
 const MAINTENANCE_HTML = `<!doctype html>
 <html lang="en">
 <head>
@@ -123,6 +135,7 @@ export async function onRequest(context) {
   const pathname = decodeURIComponent(new URL(request.url).pathname);
 
   if (pathname === MAINTENANCE_LOGO_PATH) return next();
+  if (LEGAL_PAGE_PATTERN.test(pathname)) return next();
   if (API_PATHS.has(pathname)) return maintenanceResponse();
 
   return new Response(MAINTENANCE_HTML, {
